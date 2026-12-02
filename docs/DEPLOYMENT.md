@@ -66,33 +66,45 @@ docker compose up -d --build
 
 ## Running on a phone (LAN)
 
-1. Find the host LAN IP:
+The API already listens on `0.0.0.0:8080`. Firewall rules and reachable media
+URLs are the only extra steps.
 
-   ```powershell
-   ipconfig
-   ```
+One command (detects the LAN IP, writes `.env`, opens the firewall and starts
+the stack):
 
-2. Set the API host and the S3 public URL to that IP:
+```powershell
+# Windows, elevated PowerShell
+powershell -ExecutionPolicy Bypass -File scripts/lan.ps1 -Start
+```
 
-   ```yaml
-   # docker-compose.yml → api.environment
-   PUBLIC_BASE_URL: http://192.168.1.10:8080
-   S3_PUBLIC_URL: http://192.168.1.10:9000/love-media
-   CORS_ORIGINS: "*"
-   ```
+```bash
+# Linux / macOS / Git Bash
+sh scripts/lan.sh --start
+```
 
-   Then reboot the API:
+The generated `.env` is used by `docker compose` for variable substitution:
 
-   ```bash
-   docker compose up -d api
-   ```
+```dotenv
+PUBLIC_BASE_URL=http://192.168.1.10:8080
+MEDIA_BASE_URL=http://192.168.1.10:8080/media
+S3_PUBLIC_URL=http://192.168.1.10:9000/love-media
+```
 
-3. Point the mobile app to `http://192.168.1.10:8080`.
+`PUBLIC_BASE_URL=auto` lets a host process (not a container) detect the LAN IP
+at startup; `MEDIA_BASE_URL` is then derived automatically. Open
+`http://192.168.1.10:8080` (or `/docs`) from the phone on the same Wi-Fi.
 
-Images already stored with `localhost` URLs keep the old host; re-upload them or
-update the rows. For production set a real S3/CDN domain.
+With `-Start`, the Windows script also rewrites media URLs saved by earlier
+runs (localhost or an old LAN IP) to the current host, so existing photos in
+MinIO keep loading. Host ports are shifted automatically when another local
+stack already uses 8080/5432/6379; the chosen API port is printed.
 
+If the phone still cannot connect, allow inbound TCP 8080 and 9000 on the
+Private network in Windows Firewall, and disable router client isolation.
 Android emulator: `10.0.2.2:8080`. iOS simulator: `localhost:8080`.
+
+The repair only matches `.../love-media/` and `.../media/` prefixes; custom
+CDN hosts are left untouched. For production set a real S3/CDN domain.
 
 ## Production checklist
 

@@ -42,6 +42,49 @@ Demo accounts (seeded automatically):
 
 > Change `JWT_SECRET` and all demo passwords before exposing the service.
 
+## Access from your phone (same Wi-Fi)
+
+The API binds `:8080` on every interface, so the network part already works.
+Two things usually break phone access: Windows Firewall blocking the port, and
+URLs that point at `localhost` (the phone then tries to load photos from
+itself). The helper script fixes both:
+
+```powershell
+# Windows — run in an elevated PowerShell so firewall rules can be added
+powershell -ExecutionPolicy Bypass -File scripts/lan.ps1 -Start
+```
+
+```bash
+# Linux / macOS / Git Bash
+sh scripts/lan.sh --start
+```
+
+The script detects this computer's LAN IPv4, writes `PUBLIC_BASE_URL`,
+`MEDIA_BASE_URL` and `S3_PUBLIC_URL` into `.env`, opens TCP
+8080/8081/9000/9001 for Private networks and, with `-Start`/`--start`, brings
+the Docker stack up and waits for `/ready`. It prints a URL such as
+`http://192.168.1.10:8080/docs` — open that on the phone (same Wi-Fi). If
+another local stack already holds 8080/5432/6379, the Windows script shifts
+LoveService to the next free ports and prints the chosen API port. With
+`-Start` it also rewrites media URLs stored by earlier runs (localhost or an old
+LAN IP), so already uploaded photos keep loading from the phone.
+
+Manual setup:
+
+```bash
+# .env
+PUBLIC_BASE_URL=http://192.168.1.10:8080   # or "auto" for local `go run`
+MEDIA_BASE_URL=http://192.168.1.10:8080/media
+S3_PUBLIC_URL=http://192.168.1.10:9000/love-media
+```
+
+`PUBLIC_BASE_URL=auto` makes the API detect the host LAN IP at startup and
+derive the media URL automatically. With Docker, pass the host's LAN IP
+explicitly — a container cannot discover it on its own. Find the IP with
+`ipconfig` (Windows) or `ipconfig getifaddr en0` (macOS). If the phone still
+cannot connect, allow inbound TCP 8080 (and 9000 for MinIO photos) for the
+Private network in Windows Firewall / your router's client isolation settings.
+
 ## What is implemented
 
 - **Auth** — email/password registration, JWT access tokens (15 min), rotating
@@ -139,6 +182,10 @@ go run ./cmd/api
 
 Requires Postgres, Redis, Kafka (optional) and MinIO. `KAFKA_ENABLED=false` and
 `STORAGE_DRIVER=local` let you run without those services.
+
+To test from a phone while using `go run`, set `PUBLIC_BASE_URL=auto` in `.env`
+(or run `sh scripts/lan.sh`), then open `http://<lan-ip>:8080/docs` on the
+phone. Uploaded local media is served from the same origin under `/media`.
 
 ## Tests
 

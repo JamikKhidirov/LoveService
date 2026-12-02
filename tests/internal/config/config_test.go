@@ -75,6 +75,42 @@ func TestLoadAcceptsProductionWithExplicitConfig(t *testing.T) {
 	}
 }
 
+func TestLoadDerivesMediaBaseURLFromPublicBaseURL(t *testing.T) {
+	t.Setenv("PUBLIC_BASE_URL", "http://192.168.1.50:8080/")
+	t.Setenv("MEDIA_BASE_URL", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.PublicBaseURL != "http://192.168.1.50:8080" {
+		t.Fatalf("PublicBaseURL = %q", cfg.PublicBaseURL)
+	}
+	if cfg.MediaBaseURL != "http://192.168.1.50:8080/media" {
+		t.Fatalf("MediaBaseURL = %q", cfg.MediaBaseURL)
+	}
+}
+
+func TestLoadResolvesAutoPublicBaseURL(t *testing.T) {
+	t.Setenv("HTTP_ADDR", ":9090")
+	t.Setenv("PUBLIC_BASE_URL", "auto")
+	t.Setenv("MEDIA_BASE_URL", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if strings.Contains(strings.ToLower(cfg.PublicBaseURL), "auto") {
+		t.Fatalf("PublicBaseURL was not resolved: %q", cfg.PublicBaseURL)
+	}
+	if !strings.HasSuffix(cfg.PublicBaseURL, ":9090") {
+		t.Fatalf("PublicBaseURL must use the configured port: %q", cfg.PublicBaseURL)
+	}
+	if cfg.MediaBaseURL != cfg.PublicBaseURL+"/media" {
+		t.Fatalf("MediaBaseURL = %q, want %q", cfg.MediaBaseURL, cfg.PublicBaseURL+"/media")
+	}
+}
+
 func TestInvalidEnvironmentValuesFallBack(t *testing.T) {
 	t.Setenv("MAX_UPLOAD_MB", "not-a-number")
 	t.Setenv("KAFKA_ENABLED", "maybe")

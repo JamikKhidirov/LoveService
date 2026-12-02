@@ -32,6 +32,8 @@ info:
   license:
     name: MIT
 servers:
+  - url: /
+    description: Same origin (works on localhost, LAN and behind a proxy)
   - url: http://localhost:8080
     description: Local Docker stack
   - url: http://192.168.1.10:8080

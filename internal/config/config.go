@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -80,10 +81,13 @@ func Load() (*Config, error) {
 	// .env is optional; real environments usually inject variables directly.
 	_ = godotenv.Load()
 
+	httpAddr := env("HTTP_ADDR", ":8080")
+	publicBaseURL := resolvePublicBaseURL(env("PUBLIC_BASE_URL", ""), httpAddr)
+
 	cfg := &Config{
 		Env:                        env("APP_ENV", "development"),
-		HTTPAddr:                   env("HTTP_ADDR", ":8080"),
-		PublicBaseURL:              strings.TrimRight(env("PUBLIC_BASE_URL", "http://localhost:8080"), "/"),
+		HTTPAddr:                   httpAddr,
+		PublicBaseURL:              publicBaseURL,
 		LogLevel:                   env("LOG_LEVEL", "info"),
 		DatabaseURL:                env("DATABASE_URL", "postgres://love:love@localhost:5432/love?sslmode=disable"),
 		RedisAddr:                  env("REDIS_ADDR", "localhost:6379"),
@@ -97,7 +101,7 @@ func Load() (*Config, error) {
 		AccessTTL:                  envDuration("ACCESS_TTL", 15*time.Minute),
 		RefreshTTL:                 envDuration("REFRESH_TTL", 30*24*time.Hour),
 		MediaDir:                   env("MEDIA_DIR", "./media"),
-		MediaBaseURL:               strings.TrimRight(env("MEDIA_BASE_URL", "http://localhost:8080/media"), "/"),
+		MediaBaseURL:               resolveMediaBaseURL(env("MEDIA_BASE_URL", ""), publicBaseURL),
 		StorageDriver:              env("STORAGE_DRIVER", "local"),
 		MaxUploadMB:                int64(envInt("MAX_UPLOAD_MB", 50)),
 		AutoApproveMedia:           envBool("AUTO_APPROVE_MEDIA", true),
@@ -215,4 +219,108 @@ func splitCSV(raw string) []string {
 		}
 	}
 	return out
+}
+
+// resolvePublicBaseURL returns the externally reachable base URL. The special
+// value "auto" picks the host's LAN IPv4 address so that links handed to a
+// phone on the same Wi-Fi work without any manual configuration.
+func resolvePublicBaseURL(raw, httpAddr string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.EqualFold(raw, "auto") {
+		if ip := DetectLANIP(); ip != "" {
+			return "http://" + net.JoinHostPort(ip, listenPort(httpAddr))
+		}
+		return "http://localhost:" + listenPort(httpAddr)
+	}
+	return strings.TrimRight(raw, "/")
+}
+
+// resolveMediaBaseURL defaults to PublicBaseURL + "/media", so setting only
+// PUBLIC_BASE_URL is enough for uploaded photos to load from other devices.
+func resolveMediaBaseURL(raw, publicBaseURL string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.EqualFold(raw, "auto") {
+		return publicBaseURL + "/media"
+	}
+	return strings.TrimRight(raw, "/")
+}
+
+func listenPort(addr string) string {
+	if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
+		return port
+	}
+	if strings.HasPrefix(addr, ":") && len(addr) > 1 {
+		return addr[1:]
+	}
+	return "8080"
+}
+
+// DetectLANIP returns the IPv4 address other devices on the local network can
+// use to reach this host. It prefers the interface used for outbound traffic
+// and ignores virtual adapters such as Docker, WSL, VPN and VirtualBox.
+func DetectLANIP() string {
+	if conn, err := net.Dial("udp4", "8.8.8.8:80"); err == nil {
+		addr, ok := conn.LocalAddr().(*net.UDPAddr)
+		_ = conn.Close()
+		if ok && addr.IP.To4() != nil && addr.IP.IsPrivate() {
+			return addr.IP.String()
+		}
+	}
+
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	fallback := ""
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || isVirtualInterface(iface.Name) {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipnet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip := ipnet.IP.To4()
+			if ip == nil || ip.IsLoopback() || !ip.IsPrivate() {
+				continue
+			}
+			if isPreferredInterface(iface.Name) {
+				return ip.String()
+			}
+			if fallback == "" {
+				fallback = ip.String()
+			}
+		}
+	}
+	return fallback
+}
+
+func isPreferredInterface(name string) bool {
+	n := strings.ToLower(name)
+	for _, marker := range []string{"wi-fi", "wifi", "wlan", "wireless", "ethernet", "беспровод"} {
+		if strings.Contains(n, marker) {
+			return true
+		}
+	}
+	return strings.HasPrefix(n, "en") || strings.HasPrefix(n, "eth") ||
+		strings.HasPrefix(n, "wl") || strings.HasPrefix(n, "wlp")
+}
+
+func isVirtualInterface(name string) bool {
+	n := strings.ToLower(name)
+	for _, marker := range []string{
+		"vethernet", "wsl", "hyper-v", "vmware", "virtualbox", "vbox", "docker",
+		"br-", "veth", "tailscale", "zerotier", "openvpn", "tap", "tun",
+		"loopback", "bluetooth", "npcap", "teredo", "isatap",
+	} {
+		if strings.Contains(n, marker) {
+			return true
+		}
+	}
+	return false
 }

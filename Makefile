@@ -2,7 +2,7 @@ SHELL := /bin/sh
 VERSION ?= 1.0.0
 GO ?= go
 
-.PHONY: help tidy fmt vet build run test test-race integration docker-up docker-down docker-reset logs ps seed openapi smoke
+.PHONY: help tidy fmt vet build run test test-race integration docker-up docker-down docker-reset logs ps seed openapi smoke lan lan-up
 
 help:
 	@echo "LoveService backend"
@@ -14,6 +14,8 @@ help:
 	@echo "  make docker-reset    - stop and delete volumes"
 	@echo "  make logs            - follow API logs"
 	@echo "  make smoke           - curl-based smoke test"
+	@echo "  make lan             - configure .env + firewall for phone access"
+	@echo "  make lan-up          - configure and start the stack"
 
 tidy:
 	$(GO) mod tidy
@@ -59,3 +61,9 @@ seed:
 
 smoke:
 	sh ./scripts/smoke.sh
+
+lan:
+	sh ./scripts/lan.sh
+
+lan-up:
+	sh ./scripts/lan.sh --start
